@@ -85,6 +85,20 @@
   .subhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
   .subhead .f{margin:0}
 
+  /* リモート調査の欄（基本情報）とカメラの欄（使用経費） */
+  .rm-row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-top:12px;padding:12px;
+    border:1px solid var(--line);border-radius:10px;background:#131d29;color:var(--ink);font-size:1rem;text-align:left;white-space:normal}
+  .rm-row b{flex:0 0 auto}
+  .rm-row .rm-sum{flex:1 1 auto;min-width:0;color:var(--sub);font-size:.88rem;text-align:right}
+  .rm-row.on{border-color:var(--accent);background:#14263d}
+  .rm-row.on .rm-sum{color:#cfe1fb}
+  .rm-row .rm-arrow{flex:0 0 auto;color:var(--sub)}
+  .rm-panel{margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0f1a25}
+  .rm-panel input[type=datetime-local]{min-width:0}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+  .chips button{padding:6px 10px;font-size:.8rem;border-radius:999px}
+  .chips button.sel{border-color:var(--accent);background:#14263d;color:#cfe1fb}
+
   @media (max-width:600px){
     .grid2{grid-template-columns:1fr}
     .grid3{grid-template-columns:1fr 1fr}
@@ -132,6 +146,22 @@
       <p class="hint" id="agencyHint" style="margin:4px 0 0"></p>
     </div>
   </div>
+  <button type="button" class="rm-row" id="remoteRow" aria-expanded="false" aria-controls="remotePanel">
+    <b>リモート調査</b><span class="rm-sum" id="remoteSum">なし（タップで期間を指定）</span><span class="rm-arrow" id="remoteArrow">▼</span>
+  </button>
+  <div class="rm-panel" id="remotePanel" style="display:none">
+    <div class="grid2">
+      <div><label class="f">開始（日付と時刻）</label><input type="datetime-local" id="rmFrom"></div>
+      <div><label class="f">終了（日付と時刻）</label><input type="datetime-local" id="rmTo"></div>
+    </div>
+    <div class="fld" style="margin-top:10px">
+      <span class="unit">日数</span><input class="qty" id="rmDays" type="number" inputmode="numeric" placeholder="自動" style="flex:0 0 96px"><span class="unit">日間</span>
+      <span class="calc" id="rmDaysAuto"></span>
+    </div>
+    <p class="hint">期間を入れると日数を自動で出します（24時間ごとに1日・端数は切り上げ）。違うときは日数を直接入れてください。カメラの単価は下の「使用経費」で1台ずつ決められます。</p>
+    <div class="btns"><button class="mini" id="rmClose">閉じる</button><button class="mini danger" id="rmOff">リモート調査をやめる</button></div>
+  </div>
+  <div id="timeBox">
   <div class="grid3">
     <div><label class="f">開始時刻</label><input id="tStart" inputmode="numeric" placeholder="17:30"></div>
     <div><label class="f">終了時刻</label><input id="tEnd" inputmode="numeric" placeholder="25:00"></div>
@@ -143,6 +173,7 @@
     調査員ごとに調査時間が違う
   </label>
   <p class="hint" id="splitHint" style="display:none">下の「調査員」欄で一人ずつ開始・終了時刻を入れてください。空欄の人は上の時刻になります。</p>
+  </div>
 </section>
 
 <section>
@@ -171,6 +202,13 @@
     </div>
     <div id="farCustom" style="display:none;margin-top:8px">1名 <input id="farAmt" inputmode="numeric" placeholder="例 8000" style="width:110px"> 円</div>
     <p class="hint" id="farHint">遠方の調査のときに選んでください。調査員の人数分で計算し、日報の使用経費に「遠方料金」の行が入ります（経費の合計には含めません）。</p>
+  </div>
+  <div id="camBox" class="person" style="display:none">
+    <div style="font-weight:700;margin-bottom:2px">カメラ（リモート調査）</div>
+    <p class="hint" style="margin:0 0 8px">1台ずつ単価を決められます。日数が空欄のカメラは、基本情報で指定した期間の日数で計算します。</p>
+    <div id="cams"></div>
+    <div class="btns"><button class="mini" id="addCam">＋ カメラを追加</button></div>
+    <div class="sum">カメラ 計 <b id="camTotal">0円</b></div>
   </div>
   <div id="expenses"></div>
   <div class="sum">合計 <b id="grandTotal">0円</b></div>
@@ -262,7 +300,9 @@ let rates = loadRates();
 let fares = loadFares();
 let state = blank();
 
-function blank(){ const ag=lastAgency(); return { date: todayISO(), caseName:'', agency: ag, tokkatsu: false, far:'', farAmt:'', tStart:'', tEnd:'', people:[newPerson(ag)], detail:'' }; }
+function blank(){ const ag=lastAgency(); return { date: todayISO(), caseName:'', agency: ag, tokkatsu: false, far:'', farAmt:'', tStart:'', tEnd:'', people:[newPerson(ag)], detail:'', remote: blankRemote() }; }
+/* リモート調査（2026-12-03）: 期間（開始・終了の日時）と、カメラ1台ごとの単価・日数 */
+function blankRemote(){ return { on:false, from:'', to:'', days:'', cams:[] }; }
 /* 探偵社は毎回同じなので、最後に入力した社名を次回の初期値にする */
 function lastAgency(){ try{ return localStorage.getItem(LS_AGENCY)||''; }catch(e){ return ''; } }
 function newPerson(ag){
@@ -387,6 +427,8 @@ function migrate(s){
   }
   if(s.detail==null) s.detail='';
   if(s.agency==null) s.agency=lastAgency();
+  if(!s.remote||typeof s.remote!=='object') s.remote=blankRemote();
+  if(!Array.isArray(s.remote.cams)) s.remote.cams=[];
   (s.people||[]).forEach(p=>{
     if(!Array.isArray(p.tolls)) p.tolls=[];
     if(!Array.isArray(p.trains)) p.trains=[];
@@ -442,6 +484,32 @@ function personLines(p){
   lines.push(`計　${yen(total)}`);
   return {lines,total};
 }
+/* ---------- リモート調査 ---------- */
+const LS_CAM='nippo:camRates';
+function rm(){ if(!state.remote) state.remote=blankRemote(); return state.remote; }
+function rmOn(){ return !!rm().on; }
+function rmDate(v){ const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m?new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]):null; }
+function rmAutoDays(){ const a=rmDate(rm().from), b=rmDate(rm().to); if(!a||!b||b<=a) return 0; return Math.max(1, Math.ceil((b-a)/86400000)); }
+function rmDays(){ return num(rm().days)>0 ? Math.round(num(rm().days)) : rmAutoDays(); }
+function rmFmt(v){ const d=rmDate(v); if(!d) return ''; return `${d.getMonth()+1}月${d.getDate()}日(${WD[d.getDay()]})${p2(d.getHours())}:${p2(d.getMinutes())}`; }
+function rmSpan(){ const a=rmFmt(rm().from), b=rmFmt(rm().to); return (a&&b)?`${a} - ${b}`:''; }
+function camName(c,i){ return (c.name||'').trim()||`カメラ${i+1}`; }
+function camDays(c){ return num(c.days)>0 ? num(c.days) : rmDays(); }
+function camAmt(c){ return num(c.rate)*camDays(c); }
+function camList(){ return rmOn() ? rm().cams : []; }
+function camTotal(){ return camList().reduce((n,c)=>n+camAmt(c),0); }
+function camRates(){
+  let list=[]; try{ list=JSON.parse(localStorage.getItem(LS_CAM)||'[]'); }catch(e){}
+  const eq=agencyRate(state.agency).equip; if(num(eq)>0) list.unshift(num(eq));
+  return [...new Set(list.map(Number).filter(n=>n>0))].slice(0,6);
+}
+function rememberCamRate(v){
+  v=num(v); if(!(v>0)) return;
+  let list=[]; try{ list=JSON.parse(localStorage.getItem(LS_CAM)||'[]'); }catch(e){}
+  list=[v,...list.map(Number).filter(n=>n>0&&n!==v)].slice(0,6);
+  try{ localStorage.setItem(LS_CAM, JSON.stringify(list)); }catch(e){}
+}
+function newCam(){ const eq=agencyRate(state.agency).equip; return { name:'', rate: num(eq)>0?eq:'', days:'' }; }
 function equipAmt(p){ return num(p.equipQty)*num(p.equipDays)*num(p.equipRate); }
 function equipVisible(p){ return p.showEquip||num(p.equipQty)>0||num(p.equipDays)>0; }
 function build(){
@@ -449,8 +517,8 @@ function build(){
   const dateFull=fmtDateFull(state.date), dateShort=fmtDateShort(state.date);
   if(!state.date) errs.push('調査日が未入力です');
   const s=normTime(state.tStart), e=normTime(state.tEnd);
-  if(state.tStart && !s) errs.push('開始時刻の形式が正しくありません（例 17:30）');
-  if(state.tEnd && !e) errs.push('終了時刻の形式が正しくありません（例 25:00）');
+  if(!rmOn() && state.tStart && !s) errs.push('開始時刻の形式が正しくありません（例 17:30）');
+  if(!rmOn() && state.tEnd && !e) errs.push('終了時刻の形式が正しくありません（例 25:00）');
   if(!state.caseName) errs.push('案件名が未入力です');
   if(!(state.agency||'').trim()) errs.push('探偵社が未入力です');
   if(!state.people.some(p=>p.name)) errs.push('調査員が未入力です');
@@ -458,9 +526,19 @@ function build(){
   const estCount=state.people.reduce((n,p)=>n+(p.tolls||[]).filter(t=>t.est&&num(t.amt)>0).length,0);
   if(state.people.some(p=>p.name&&(num(p.equipQty)>0||num(p.equipDays)>0)&&!(equipAmt(p)>0))) errs.push('機材費の台数・日数・単価のどれかが未入力です');
   if(estCount) errs.push(`高速代に概算が${estCount}件あります（二輪の確定額を入れると上書きされます）`);
+  if(rmOn()){
+    if(!rmDate(rm().from)||!rmDate(rm().to)) errs.push('リモート調査の期間（開始・終了）が未入力です');
+    else if(rmDate(rm().to)<=rmDate(rm().from)) errs.push('リモート調査の終了が開始より前になっています');
+    if(!(rmDays()>0)) errs.push('リモート調査の日数が未入力です');
+    if(!rm().cams.length) errs.push('カメラが1台も入っていません');
+    rm().cams.forEach((c,i)=>{ if(!(num(c.rate)>0)) errs.push(`${camName(c,i)}の単価が未入力です`); });
+  }
 
   out.push('【調査日】','',dateFull,'');
-  if(state.splitTime){
+  if(rmOn()){
+    /* 請求書の自動作成が読む形（「5日間リモート」と「10月15日(木)02:00 - 10月20日(火)01:00」）に合わせる */
+    out.push('【調査時間】','',`${rmDays()||''}日間リモート`); if(rmSpan()) out.push(rmSpan()); out.push('');
+  }else if(state.splitTime){
     /* 例）伊藤　22:00-26:00(4h) ／ 櫻井　23:30-26:00(2.5h) */
     const named=state.people.filter(p=>p.name);
     named.forEach(p=>{
@@ -480,6 +558,12 @@ function build(){
   { const f=farInfo(); if(f){ out.push(`遠方料金（${f.label}）　1名${yen(f.per)}×${f.n}名＝${yen(f.total)}`,''); }
     else if(state.far==='custom') errs.push('遠方料金（任意）の金額が未入力です'); }
   let grand=0;
+  if(rmOn()&&rm().cams.length){
+    out.push(`機材費（リモート調査）${rm().cams.length}台`);
+    rm().cams.forEach((c,i)=>out.push(`${camName(c,i)}　${yen(num(c.rate))}×${camDays(c)}日＝${yen(camAmt(c))}`));
+    if(rm().cams.length>1) out.push(`カメラ 計　${yen(camTotal())}`);
+    out.push(''); grand+=camTotal();
+  }
   state.people.filter(p=>p.name).forEach(p=>{ const {lines,total}=personLines(p); grand+=total; out.push(`${dateShort}使用経費`,...lines,''); });
   out.push(`合計　${yen(grand)}`,'');
   out.push('【調査詳細】','',dateFull,'');
@@ -491,7 +575,7 @@ function build(){
 
 /* ---------- render ---------- */
 function render(){
-  setDateFields(); $('#case').value=state.caseName||''; renderAgency(); renderTokkatsu(); renderFar(); renderSplit();
+  setDateFields(); $('#case').value=state.caseName||''; renderAgency(); renderTokkatsu(); renderFar(); renderSplit(); renderRemote();
   $('#tStart').value=state.tStart||''; $('#tEnd').value=state.tEnd||'';
   $('#detail').value=state.detail||'';
   /* 保存データを開いたときも、覚えている区間の料金を入れておく */
@@ -698,7 +782,7 @@ function renderExpenses(){
           el('button',{class:'icon danger',onclick:()=>{p.others.splice(j,1); renderExpenses(); refreshOut();}},'✕'))));
     });
     const addBtns=[el('button',{class:'mini',onclick:()=>{ p.others.push({label:'',amt:''}); renderExpenses(); refreshOut(); }},'＋ 項目')];
-    if(!equipVisible(p)) addBtns.push(el('button',{class:'mini',onclick:()=>{ p.showEquip=true; if(!(num(p.equipRate)>0)&&agencyRate(state.agency).equip!=null) p.equipRate=agencyRate(state.agency).equip; renderExpenses(); refreshOut(); }},'＋ 機材費（リモート調査）'));
+    if(!equipVisible(p)&&!rmOn()) addBtns.push(el('button',{class:'mini',onclick:()=>{ p.showEquip=true; if(!(num(p.equipRate)>0)&&agencyRate(state.agency).equip!=null) p.equipRate=agencyRate(state.agency).equip; renderExpenses(); refreshOut(); }},'＋ 機材費（リモート調査）'));
     if(!carVisible(p)) addBtns.push(el('button',{class:'mini',onclick:()=>{ p.showCar=true; renderExpenses(); }},'＋ 車の経費も入れる'));
     if(!trainVisible(p)) addBtns.push(el('button',{class:'mini',onclick:()=>{ p.showTrain=true; if(!p.trains.length) p.trains.push({from:'',to:'',amt:''}); renderExpenses(); refreshOut(); }},'＋ 電車代も入れる'));
     card.append(el('div',{class:'btns'},...addBtns));
@@ -826,6 +910,59 @@ for(const id of ['tStart','tEnd']){
   $('#'+id).oninput=ev=>{state[id]=ev.target.value; refreshOut();};
   $('#'+id).onblur=ev=>{const n=normTime(ev.target.value); if(n){state[id]=n; ev.target.value=n; refreshOut();} if(state.splitTime) renderPeople();};
 }
+/* リモート調査の欄: タップで開いて期間を指定する。指定するとカメラの欄が使用経費に出る */
+let rmOpen=false;
+function renderRemote(){
+  const r=rm(), on=rmOn();
+  $('#remoteRow').classList.toggle('on',on);
+  $('#remoteRow').setAttribute('aria-expanded',rmOpen?'true':'false');
+  $('#remoteArrow').textContent=rmOpen?'▲':'▼';
+  $('#remoteSum').textContent= on ? ((rmSpan()||'期間を入れてください')+(rmDays()?`（${rmDays()}日間）`:'')) : 'なし（タップで期間を指定）';
+  $('#remotePanel').style.display=rmOpen?'':'none';
+  $('#rmFrom').value=r.from||''; $('#rmTo').value=r.to||''; $('#rmDays').value=r.days||'';
+  $('#rmDaysAuto').textContent=rmAutoDays()?`期間から計算: ${rmAutoDays()}日間`:'';
+  $('#rmOff').style.display=on?'':'none';
+  $('#timeBox').style.display=on?'none':'';
+  $('#camBox').style.display=on?'':'none';
+  renderCams();
+}
+function rmChanged(){
+  const r=rm(); r.on=true;
+  if(!r.cams.length) r.cams.push(newCam());
+  const a=rmDate(r.from); if(a){ state.date=`${a.getFullYear()}-${p2(a.getMonth()+1)}-${p2(a.getDate())}`; setDateFields(); }
+  renderRemote(); renderExpenses(); refreshOut();
+}
+$('#remoteRow').onclick=()=>{ rmOpen=!rmOpen; renderRemote(); if(rmOpen&&!rm().from) $('#rmFrom').focus(); };
+$('#rmFrom').onchange=ev=>{ rm().from=ev.target.value; rmChanged(); };
+$('#rmTo').onchange=ev=>{ rm().to=ev.target.value; rmChanged(); };
+$('#rmDays').oninput=ev=>{ rm().days=ev.target.value; if(rmOn()){ $('#remoteSum').textContent=(rmSpan()||'期間を入れてください')+(rmDays()?`（${rmDays()}日間）`:''); renderCams(); refreshOut(); } };
+$('#rmClose').onclick=()=>{ rmOpen=false; renderRemote(); };
+$('#rmOff').onclick=()=>{ if(!confirm('リモート調査の指定とカメラの入力を消します。よろしいですか？')) return; state.remote=blankRemote(); rmOpen=false; renderRemote(); renderExpenses(); refreshOut(); };
+function renderCams(){
+  const box=$('#cams'); if(!box) return; box.innerHTML='';
+  const presets=camRates();
+  rm().cams.forEach((c,i)=>{
+    const calc=el('span',{class:'calc'},'');
+    const upd=()=>{ calc.textContent=camAmt(c)>0?('= '+yen(camAmt(c))):''; $('#camTotal').textContent=yen(camTotal()); refreshOut(); };
+    const rate=el('input',{type:'number',inputmode:'numeric',placeholder:'単価',value:c.rate,
+      oninput:ev=>{ c.rate=ev.target.value; markChips(); upd(); }, onchange:ev=>rememberCamRate(ev.target.value)});
+    const chips=el('div',{class:'chips'});
+    const markChips=()=>chips.querySelectorAll('button').forEach(b=>b.classList.toggle('sel', num(b.dataset.v)===num(c.rate)));
+    presets.forEach(v=>chips.append(el('button',{class:'mini','data-v':String(v),onclick:()=>{ c.rate=String(v); rate.value=c.rate; markChips(); upd(); }},yen(v))));
+    box.append(el('div',{class:'seg'},
+      el('div',{class:'l1'},
+        el('input',{placeholder:`カメラ${i+1}（名前・設置場所など）`,value:c.name,oninput:ev=>{ c.name=ev.target.value; refreshOut(); }}),
+        el('button',{class:'icon danger',title:'このカメラを削除',onclick:()=>{ rm().cams.splice(i,1); renderCams(); refreshOut(); }},'✕')),
+      el('div',{class:'l2'},
+        rate, el('span',{class:'unit'},'円/日 ×'),
+        el('input',{type:'number',inputmode:'numeric',placeholder:String(rmDays()||'日数'),value:c.days,style:'flex:0 0 76px',oninput:ev=>{ c.days=ev.target.value; upd(); }}),
+        el('span',{class:'unit'},'日'), calc),
+      presets.length?chips:null));
+    markChips(); calc.textContent=camAmt(c)>0?('= '+yen(camAmt(c))):'';
+  });
+  $('#camTotal').textContent=yen(camTotal());
+}
+$('#addCam').onclick=()=>{ const last=rm().cams[rm().cams.length-1]; const c=newCam(); if(last&&num(last.rate)>0&&!(num(c.rate)>0)) c.rate=last.rate; rm().cams.push(c); renderCams(); refreshOut(); };
 function renderSplit(){ $('#splitTime').checked=!!state.splitTime; $('#splitHint').style.display=state.splitTime?'':'none'; }
 $('#splitTime').onchange=ev=>{ state.splitTime=ev.target.checked; renderSplit(); renderPeople(); refreshOut(); };
 $('#addPerson').onclick=()=>{ state.people.push(newPerson()); render(); };
