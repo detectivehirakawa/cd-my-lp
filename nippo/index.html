@@ -94,6 +94,11 @@
   .kind-tabs button small{font-size:.74rem;line-height:1.35}
   .kind-tabs button[aria-pressed=true]{border-color:var(--accent);background:#14263d;box-shadow:inset 0 0 0 1px var(--accent)}
   .kind-tabs button[aria-pressed=true] b::before{content:"✓ ";color:var(--accent)}
+  .rs-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .rs-row .rs-lab{flex:0 0 auto;font-size:.8rem;color:var(--sub)}
+  .rs-row input{flex:1 1 0;min-width:0}
+  .rs-row .tilde{flex:0 0 auto;color:var(--sub)}
+  .rs-row .tag{flex:0 0 auto}
   .rm-row b{flex:0 0 auto}
   .rm-row .rm-sum{flex:1 1 auto;min-width:0;color:var(--sub);font-size:.88rem;text-align:right}
   .rm-row.on{border-color:var(--accent);background:#14263d}
@@ -178,7 +183,11 @@
     <div><label class="f">終了時刻</label><input id="tEnd" inputmode="numeric" placeholder="25:00"></div>
     <div><label class="f">調査時間</label><input id="hours" readonly tabindex="-1" style="background:#0b1219"></div>
   </div>
-  <p class="hint">深夜にまたぐ場合は終了時刻を 25:00 のように24時超えで入れてください。</p>
+  <div id="restartBox">
+    <div id="restarts"></div>
+    <div class="btns" style="margin-top:8px"><button type="button" class="mini" id="addRestart">＋ リスタート（中断して再開）の時間を追加</button></div>
+  </div>
+  <p class="hint">深夜にまたぐ場合は終了時刻を 25:00 のように24時超えで入れてください。リスタートを入れると、調査時間は合算で出ます。</p>
   <label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:10px">
     <input type="checkbox" id="splitTime" style="width:22px;height:22px;flex:0 0 auto">
     調査員ごとに調査時間が違う
@@ -311,7 +320,7 @@ let rates = loadRates();
 let fares = loadFares();
 let state = blank();
 
-function blank(){ const ag=lastAgency(); return { date: todayISO(), caseName:'', agency: ag, tokkatsu: false, far:'', farAmt:'', tStart:'', tEnd:'', people:[newPerson(ag)], detail:'', remote: blankRemote() }; }
+function blank(){ const ag=lastAgency(); return { date: todayISO(), caseName:'', agency: ag, tokkatsu: false, far:'', farAmt:'', tStart:'', tEnd:'', restarts:[], people:[newPerson(ag)], detail:'', remote: blankRemote() }; }
 /* リモート調査（2026-12-03）: 期間（開始・終了の日時）と、カメラ1台ごとの単価・日数 */
 function blankRemote(){ return { on:false, from:'', to:'', days:'', cams:[] }; }
 /* 探偵社は毎回同じなので、最後に入力した社名を次回の初期値にする */
@@ -437,6 +446,7 @@ function migrate(s){
     delete s.timeline;
   }
   if(s.detail==null) s.detail='';
+  if(!Array.isArray(s.restarts)) s.restarts=[];
   if(s.agency==null) s.agency=lastAgency();
   if(!s.remote||typeof s.remote!=='object') s.remote=blankRemote();
   if(!Array.isArray(s.remote.cams)) s.remote.cams=[];
@@ -464,7 +474,16 @@ function hoursBetween(sv,ev){
   let d=b-a; if(d<0) d+=24*60;
   return (Math.round(d/60*100)/100).toString()+'h';
 }
-function hoursText(){ return hoursBetween(state.tStart,state.tEnd); }
+/* リスタート（中断して再開）: 1回目＝上の開始・終了、2回目以降＝state.restarts。調査員ごとの時間のときは使わない */
+function restarts(){ if(!Array.isArray(state.restarts)) state.restarts=[]; return state.restarts; }
+function rsUsed(){ return state.splitTime?[]:restarts().filter(r=>(r.s||'').trim()||(r.e||'').trim()); }
+function minsBetween(sv,ev){ const a=toMin(sv), b=toMin(ev); if(a==null||b==null) return null; let d=b-a; if(d<0) d+=24*60; return d; }
+function hoursText(){
+  const rs=rsUsed(); if(!rs.length) return hoursBetween(state.tStart,state.tEnd);
+  let sum=0; for(const r of [{s:state.tStart,e:state.tEnd},...rs]){ const d=minsBetween(r.s,r.e); if(d==null) return ''; sum+=d; }
+  return (Math.round(sum/60*100)/100).toString()+'h';
+}
+function lastEnd(){ const rs=rsUsed().filter(r=>normTime(r.e)); return rs.length?rs[rs.length-1].e:state.tEnd; }
 /* 調査員ごとの時間（空欄なら全体の時刻を使う） */
 function pStart(p){ return (state.splitTime&&(p.tStart||'').trim())?p.tStart:state.tStart; }
 function pEnd(p){ return (state.splitTime&&(p.tEnd||'').trim())?p.tEnd:state.tEnd; }
@@ -558,7 +577,12 @@ function build(){
     });
     out.push('【調査時間】','',...named.map(p=>`${p.name}　${normTime(pStart(p))||''}-${normTime(pEnd(p))||''}(${hoursBetween(pStart(p),pEnd(p))})`),'');
   }else{
-    out.push('【調査時間】','',`${s||''}-${e||''}(${hoursText()})`,'');
+    const rs=rsUsed();
+    if(rs.length){
+      /* 例）08:00-10:00 ／ 17:00-20:00 ／ 合計(5h)。請求書の自動作成は「(5h)」を読む */
+      rs.forEach((r,i)=>{ if(!normTime(r.s)||!normTime(r.e)) errs.push(`リスタート${i+1}の時刻が未入力か、形式が正しくありません`); });
+      out.push('【調査時間】','',`${s||''}-${e||''}`,...rs.map(r=>`${normTime(r.s)||''}-${normTime(r.e)||''}`),`合計(${hoursText()})`,'');
+    }else out.push('【調査時間】','',`${s||''}-${e||''}(${hoursText()})`,'');
   }
   out.push('【案件名】','',state.caseName,'');
   if((state.agency||'').trim()) out.push(`【${state.agency.trim()}】`,'');
@@ -822,7 +846,7 @@ $('#insWatch').onclick=()=>{
   const t=times.length?fromMin(Math.max(...times)+60):(normTime(state.tStart)||'--:--');
   insertAtCursor(`${t} ${WATCH}`);
 };
-$('#insEnd').onclick=()=>{ const e=normTime(state.tEnd)||'--:--'; insertAtCursor(`${e} ${WATCH}、同刻本日の調査を終了する`); };
+$('#insEnd').onclick=()=>{ const e=normTime(lastEnd())||'--:--'; insertAtCursor(`${e} ${WATCH}、同刻本日の調査を終了する`); };
 $('#fillWatch').onclick=()=>{
   const s=toMin(state.tStart), e0=toMin(state.tEnd);
   if(s==null||e0==null){ toast('開始・終了時刻を先に入れてください',true); return; }
@@ -980,7 +1004,20 @@ function renderCams(){
   $('#camTotal').textContent=yen(camTotal());
 }
 $('#addCam').onclick=()=>{ const last=rm().cams[rm().cams.length-1]; const c=newCam(); if(last&&num(last.rate)>0&&!(num(c.rate)>0)) c.rate=last.rate; rm().cams.push(c); renderCams(); refreshOut(); };
-function renderSplit(){ $('#splitTime').checked=!!state.splitTime; $('#splitHint').style.display=state.splitTime?'':'none'; }
+function renderSplit(){ $('#splitTime').checked=!!state.splitTime; $('#splitHint').style.display=state.splitTime?'':'none'; renderRestarts(); }
+function renderRestarts(){
+  $('#restartBox').style.display=state.splitTime?'none':'';
+  const box=$('#restarts'); box.innerHTML='';
+  restarts().forEach((r,i)=>{
+    const hrs=el('span',{class:'tag'},hoursBetween(r.s,r.e)||'—');
+    const tin=(key,ph)=>el('input',{inputmode:'numeric',placeholder:ph,value:r[key]||'',
+      oninput:ev=>{r[key]=ev.target.value; hrs.textContent=hoursBetween(r.s,r.e)||'—'; refreshOut();},
+      onblur:ev=>{const n=normTime(ev.target.value); if(n){r[key]=n; ev.target.value=n; refreshOut();}}});
+    box.append(el('div',{class:'rs-row'},el('span',{class:'rs-lab'},`再開${i+1}`),tin('s','17:00'),el('span',{class:'tilde'},'〜'),tin('e','20:00'),hrs,
+      el('button',{class:'icon danger',title:'削除',onclick:()=>{ restarts().splice(i,1); renderRestarts(); refreshOut(); }},'✕')));
+  });
+}
+$('#addRestart').onclick=()=>{ restarts().push({s:'',e:''}); renderRestarts(); const ins=$('#restarts').querySelectorAll('input'); ins[ins.length-2].focus(); };
 $('#splitTime').onchange=ev=>{ state.splitTime=ev.target.checked; renderSplit(); renderPeople(); refreshOut(); };
 $('#addPerson').onclick=()=>{ state.people.push(newPerson()); render(); };
 
