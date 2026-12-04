@@ -88,6 +88,12 @@
   /* リモート調査の欄（基本情報）とカメラの欄（使用経費） */
   .rm-row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-top:12px;padding:12px;
     border:1px solid var(--line);border-radius:10px;background:#131d29;color:var(--ink);font-size:1rem;text-align:left;white-space:normal}
+  .kind-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .kind-tabs button{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#131d29;color:var(--sub);font-size:1rem;text-align:left;white-space:normal}
+  .kind-tabs button b{color:var(--ink);font-size:.98rem}
+  .kind-tabs button small{font-size:.74rem;line-height:1.35}
+  .kind-tabs button[aria-pressed=true]{border-color:var(--accent);background:#14263d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .kind-tabs button[aria-pressed=true] b::before{content:"✓ ";color:var(--accent)}
   .rm-row b{flex:0 0 auto}
   .rm-row .rm-sum{flex:1 1 auto;min-width:0;color:var(--sub);font-size:.88rem;text-align:right}
   .rm-row.on{border-color:var(--accent);background:#14263d}
@@ -146,8 +152,13 @@
       <p class="hint" id="agencyHint" style="margin:4px 0 0"></p>
     </div>
   </div>
-  <button type="button" class="rm-row" id="remoteRow" aria-expanded="false" aria-controls="remotePanel">
-    <b>リモート調査</b><span class="rm-sum" id="remoteSum">なし（タップで期間を指定）</span><span class="rm-arrow" id="remoteArrow">▼</span>
+  <label class="f" style="margin-top:12px">調査の種類</label>
+  <div class="kind-tabs" role="group" aria-label="調査の種類">
+    <button type="button" id="kindNormal" aria-pressed="true"><b>通常の行動調査</b><small>尾行・張り込み</small></button>
+    <button type="button" id="kindRemote" aria-pressed="false"><b>リモート調査</b><small>カメラを設置</small></button>
+  </div>
+  <button type="button" class="rm-row" id="remoteRow" aria-expanded="false" aria-controls="remotePanel" style="display:none">
+    <b>期間</b><span class="rm-sum" id="remoteSum">期間を入れてください</span><span class="rm-arrow" id="remoteArrow">▼</span>
   </button>
   <div class="rm-panel" id="remotePanel" style="display:none">
     <div class="grid2">
@@ -159,7 +170,7 @@
       <span class="calc" id="rmDaysAuto"></span>
     </div>
     <p class="hint">期間を入れると日数を自動で出します（24時間ごとに1日・端数は切り上げ）。違うときは日数を直接入れてください。カメラの単価は下の「使用経費」で1台ずつ決められます。</p>
-    <div class="btns"><button class="mini" id="rmClose">閉じる</button><button class="mini danger" id="rmOff">リモート調査をやめる</button></div>
+    <div class="btns"><button class="mini" id="rmClose">閉じる</button><button class="mini danger" id="rmOff">入力を消して通常に戻す</button></div>
   </div>
   <div id="timeBox">
   <div class="grid3">
@@ -917,8 +928,11 @@ function renderRemote(){
   $('#remoteRow').classList.toggle('on',on);
   $('#remoteRow').setAttribute('aria-expanded',rmOpen?'true':'false');
   $('#remoteArrow').textContent=rmOpen?'▲':'▼';
-  $('#remoteSum').textContent= on ? ((rmSpan()||'期間を入れてください')+(rmDays()?`（${rmDays()}日間）`:'')) : 'なし（タップで期間を指定）';
-  $('#remotePanel').style.display=rmOpen?'':'none';
+  $('#kindNormal').setAttribute('aria-pressed',on?'false':'true');
+  $('#kindRemote').setAttribute('aria-pressed',on?'true':'false');
+  $('#remoteRow').style.display=on?'':'none';
+  $('#remoteSum').textContent=(rmSpan()||'期間を入れてください')+(rmDays()?`（${rmDays()}日間）`:'');
+  $('#remotePanel').style.display=(on&&rmOpen)?'':'none';
   $('#rmFrom').value=r.from||''; $('#rmTo').value=r.to||''; $('#rmDays').value=r.days||'';
   $('#rmDaysAuto').textContent=rmAutoDays()?`期間から計算: ${rmAutoDays()}日間`:'';
   $('#rmOff').style.display=on?'':'none';
@@ -932,6 +946,9 @@ function rmChanged(){
   const a=rmDate(r.from); if(a){ state.date=`${a.getFullYear()}-${p2(a.getMonth()+1)}-${p2(a.getDate())}`; setDateFields(); }
   renderRemote(); renderExpenses(); refreshOut();
 }
+/* 調査の種類の切り替え。通常に戻しても、リモートの入力は消さずに残す（また切り替えれば戻る）*/
+$('#kindRemote').onclick=()=>{ const r=rm(); r.on=true; if(!r.cams.length) r.cams.push(newCam()); rmOpen=true; renderRemote(); renderExpenses(); refreshOut(); };
+$('#kindNormal').onclick=()=>{ rm().on=false; rmOpen=false; renderRemote(); renderExpenses(); refreshOut(); };
 $('#remoteRow').onclick=()=>{ rmOpen=!rmOpen; renderRemote(); if(rmOpen&&!rm().from) $('#rmFrom').focus(); };
 $('#rmFrom').onchange=ev=>{ rm().from=ev.target.value; rmChanged(); };
 $('#rmTo').onchange=ev=>{ rm().to=ev.target.value; rmChanged(); };
