@@ -1102,7 +1102,13 @@
   }
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('[data-cv]') : null;
-    if (!el) return;
+    if (!el) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      var h = a ? (a.getAttribute('href') || '') : '';
+      if (/^tel:/i.test(h)) ev('tel_click', { location: 'other', page: 'lp' });
+      else if (/^https?:\/\/(lin\.ee|line\.me)\//i.test(h)) ev('line_click', { location: 'other', page: 'lp' });
+      return;
+    }
     var v = el.getAttribute('data-cv') || '';
     var i = v.indexOf('-');
     ev((i < 0 ? v : v.slice(0, i)) + '_click',
