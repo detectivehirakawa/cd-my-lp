@@ -97,7 +97,8 @@
   /* 時刻の入力（日付と時刻を選ぶ式） */
   .tp{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1 1 0}
   .tp select{min-width:0;padding:10px 6px}
-  .tp-pair{display:flex;align-items:center;gap:8px}
+  .tp-pair{display:flex;align-items:flex-end;gap:8px}
+  .tp-pair .tilde{padding-bottom:10px}
   .tp-pair .tilde{flex:0 0 auto;color:var(--sub)}
   .tp-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
   .tp-head .rs-lab{flex:1 1 auto;font-size:.8rem;color:var(--sub)}
@@ -187,7 +188,7 @@
   </div>
   <div id="timeBox">
   <div class="grid3">
-    <div><label class="f">開始（日付・時刻）</label><div id="tStart"></div></div>
+    <div><label class="f">開始（時刻）</label><div id="tStart"></div></div>
     <div><label class="f">終了（日付・時刻）</label><div id="tEnd"></div></div>
     <div><label class="f">調査時間</label><input id="hours" readonly tabindex="-1" style="background:#0b1219"></div>
   </div>
@@ -195,7 +196,7 @@
     <div id="restarts"></div>
     <div class="btns" style="margin-top:8px"><button type="button" class="mini" id="addRestart">＋ リスタート（中断して再開）の時間を追加</button></div>
   </div>
-  <p class="hint">日付と時刻（30分単位）を選んでください。翌日以降まで続いた調査は、終了の日付を翌日以降にします。日報には今までどおり 25:00 のような24時超えの書き方で出ます。リスタートを入れると、調査時間は合算で出ます。</p>
+  <p class="hint">開始は時刻、終了は日付と時刻を選んでください（30分単位）。何日も続いた調査は、終了の日付を終わった日にします（調査日の6日後まで選べます）。日報には今までどおり 25:00 のような24時超えの書き方で出ます。リスタートを入れると、調査時間は合算で出ます。<span id="formVer" style="opacity:.7">（フォームの版: 12/10-2）</span></p>
   <label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:10px">
     <input type="checkbox" id="splitTime" style="width:22px;height:22px;flex:0 0 auto">
     調査員ごとに調査時間が違う
@@ -470,21 +471,21 @@ function migrate(s){
 /* ---------- time helpers ---------- */
 function normTime(s){
   s=(s||'').trim().replace(/[：]/g,':').replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
-  const m=s.match(/^(\d{1,2}):?(\d{2})$/); if(!m) return null;
+  const m=s.match(/^(\d{1,3}):?(\d{2})$/); if(!m) return null;
   const h=+m[1], mi=+m[2]; if(h>=24*TP_DAYS||mi>59) return null;
   return p2(h)+':'+p2(mi);
 }
 /* 時刻の入力（2026-12-10）: 日付と時刻を選ぶ式にした。時刻は30分単位。
    値は今までどおり「25:00」のような24時超えの文字で持つ（翌日1:00＝25:00、2日後1:00＝49:00）。
    日報の書式も請求書の自動作成が読む形のまま変えない。 */
-const TP_DAYS=4;   /* 選べる日付: 調査日〜3日後（時は2桁に収める） */
+const TP_DAYS=7;   /* 選べる日付: 調査日〜6日後（50時間を超える現場があるため。最大 167:30） */
 function dayLabel(k){
   const iso=state.date||'';
   if(/^\d{4}-\d{2}-\d{2}$/.test(iso)){ const [y,m,d]=iso.split('-').map(Number); const dt=new Date(y,m-1,d+k); return `${dt.getMonth()+1}/${dt.getDate()}(${WD[dt.getDay()]})`; }
-  return ['調査日','翌日','2日後','3日後'][k];
+  return k===0?'調査日':k===1?'翌日':`${k}日後`;
 }
 function relabelDays(){ document.querySelectorAll('select.tp-d').forEach(sel=>[...sel.options].forEach((o,k)=>{ o.textContent=dayLabel(k); })); }
-/* val: 今の値 ／ set: 選び直したときに値を受け取る ／ opt.after: これより前の時刻を選んだら日付を自動で先へ送る基準 ／ opt.ph: 未選択のときの表示 */
+/* opt.noDay: 日付を出さず時刻だけ選ぶ（開始時刻用。日付は調査日） ／ val: 今の値 ／ set: 選び直したときに値を受け取る ／ opt.after: これより前の時刻を選んだら日付を自動で先へ送る基準 ／ opt.ph: 未選択のときの表示 */
 function tpick(val,set,opt={}){
   const n=normTime(val); let day=0, hm='';
   if(n){ const t=toMin(n); day=Math.floor(t/1440); hm=fromMin(t%1440); }
@@ -505,12 +506,12 @@ function tpick(val,set,opt={}){
     set(cur());
   };
   dSel.onchange=()=>{ dayTouched=true; set(cur()); };
-  return el('span',{class:'tp'},dSel,tSel);
+  return el('span',{class:'tp'},opt.noDay?null:dSel,tSel);
 }
 function renderTimes(){
   const mk=(id,opt)=>{ const box=$('#'+id); box.innerHTML=''; box.className='tp';
     const t=tpick(state[id],v=>{ state[id]=v; refreshOut(); if(state.splitTime) renderPeople(); },opt); box.append(...t.childNodes); };
-  mk('tStart',{}); mk('tEnd',{after:()=>state.tStart});
+  mk('tStart',{noDay:true}); mk('tEnd',{after:()=>state.tStart});
 }
 function toMin(t){ const n=normTime(t); if(!n) return null; const [h,m]=n.split(':').map(Number); return h*60+m; }
 function fromMin(m){ return p2(Math.floor(m/60))+':'+p2(m%60); }
@@ -696,7 +697,7 @@ function renderPeople(){
     let timeRow=null;
     if(state.splitTime){
       const hrs=el('span',{class:'tag'},hoursBetween(pStart(p),pEnd(p))||'—');
-      const tin=(key,ph,after)=>tpick(p[key],v=>{ p[key]=v; hrs.textContent=hoursBetween(pStart(p),pEnd(p))||'—'; refreshOut(); },{ph,after});
+      const tin=(key,ph,after)=>tpick(p[key],v=>{ p[key]=v; hrs.textContent=hoursBetween(pStart(p),pEnd(p))||'—'; refreshOut(); },{ph,after,noDay:key==='tStart'});
       timeRow=el('div',{style:'margin-top:9px'},
         el('div',{class:'tp-head'},el('span',{class:'rs-lab'},'この人の調査時間'),hrs),
         el('div',{class:'tp-pair'},tin('tStart',normTime(state.tStart)||'開始'),el('span',{class:'tilde'},'〜'),tin('tEnd',normTime(state.tEnd)||'終了',()=>pStart(p))));
